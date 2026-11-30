@@ -1,0 +1,44 @@
+# Supabase gratis pausa la base si pasa 7 días sin uso.
+# Esto le hace una consulta cada 3 días para que nunca llegue a 7.
+# Si la consulta falla (base pausada), GitHub manda un mail avisando.
+name: Mantener Supabase despierto
+
+on:
+  schedule:
+    - cron: '0 13 */3 * *'   # cada 3 días, 10:00 hora argentina
+  workflow_dispatch:          # botón "Run workflow" para probarlo a mano
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Consultar la base
+        run: |
+          URL=$(grep -oE "https://[a-z0-9]+\.supabase\.co" config.js | head -1)
+          KEY=$(grep -oE "eyJ[A-Za-z0-9._-]+" config.js | head -1)
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 30 \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+            "$URL/rest/v1/centros?select=*&limit=1")
+          echo "Respuesta de Supabase: $CODE"
+          # Sin usuario la base contesta 401 (sin permiso), pero la consulta igual llega
+          # y cuenta como uso. Solo es error si no contesta (pausada o caída).
+          if [ "$CODE" = "000" ] || [ "$CODE" -ge 500 ]; then exit 1; fi
+
+      # GitHub apaga las tareas automáticas si el repo pasa 60 días sin cambios.
+      # Una vez por mes deja una marca para que eso no pase.
+      - name: Marca mensual
+        if: github.event_name == 'schedule'
+        run: |
+          MES=$(date -u +%Y-%m)
+          if [ "$(cat .github/ultima-marca 2>/dev/null)" != "$MES" ]; then
+            echo "$MES" > .github/ultima-marca
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            git add .github/ultima-marca
+            git commit -m "Marca mensual (mantener tarea automatica activa)"
+            git push
+          fi
