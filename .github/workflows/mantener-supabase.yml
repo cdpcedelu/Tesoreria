@@ -1,11 +1,12 @@
-# Supabase gratis pausa la base si pasa 7 días sin uso.
-# Esto le hace una consulta cada 3 días para que nunca llegue a 7.
-# Si la consulta falla (base pausada), GitHub manda un mail avisando.
+# Supabase gratis pausa la base si tiene poco uso durante una semana.
+# Varias veces por día esto llama a la función latido(), que escribe la fecha en una fila propia.
+# No lee ni toca datos del club. Si falla (base pausada o caída), GitHub manda un mail avisando.
+# Cambio 2026-12-22: antes consultaba cada 3 días y la base rechazaba el pedido (401), así que no contaba como uso.
 name: Mantener Supabase despierto
 
 on:
   schedule:
-    - cron: '0 13 */3 * *'   # cada 3 días, 10:00 hora argentina
+    - cron: '17 1,7,13,19 * * *'   # 4 veces por día: 22:17, 04:17, 10:17 y 16:17 hora argentina
   workflow_dispatch:          # botón "Run workflow" para probarlo a mano
 
 permissions:
@@ -16,17 +17,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Consultar la base
+      - name: Latido en la base
         run: |
           URL=$(grep -oE "https://[a-z0-9]+\.supabase\.co" config.js | head -1)
           KEY=$(grep -oE "eyJ[A-Za-z0-9._-]+" config.js | head -1)
-          CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 30 \
-            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
-            "$URL/rest/v1/centros?select=*&limit=1")
-          echo "Respuesta de Supabase: $CODE"
-          # Sin usuario la base contesta 401 (sin permiso), pero la consulta igual llega
-          # y cuenta como uso. Solo es error si no contesta (pausada o caída).
-          if [ "$CODE" = "000" ] || [ "$CODE" -ge 500 ]; then exit 1; fi
+          for i in 1 2 3; do
+            CODE=$(curl -s -o /tmp/r -w "%{http_code}" -m 30 -X POST \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+              -d '{}' "$URL/rest/v1/rpc/latido") || CODE=000
+            echo "Intento $i: $CODE $(head -c 200 /tmp/r 2>/dev/null)"
+            if [ "$CODE" = "200" ]; then exit 0; fi
+            sleep 20
+          done
+          exit 1
 
       # GitHub apaga las tareas automáticas si el repo pasa 60 días sin cambios.
       # Una vez por mes deja una marca para que eso no pase.
