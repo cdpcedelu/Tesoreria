@@ -7,6 +7,8 @@ name: Mantener Supabase despierto
 on:
   schedule:
     - cron: '17 1,7,13,19 * * *'   # 4 veces por día: 22:17, 04:17, 10:17 y 16:17 hora argentina
+  push:                       # corre también al cambiar este archivo, para probarlo
+    paths: ['.github/workflows/mantener-supabase.yml']
   workflow_dispatch:          # botón "Run workflow" para probarlo a mano
 
 permissions:
